@@ -1,0 +1,1442 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>像素风格蜘蛛网</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: #fff;
+            min-height: 100vh;
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+            image-rendering: pixelated;
+        }
+        
+        #canvas {
+            display: block;
+            cursor: none;
+            image-rendering: pixelated;
+        }
+        
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: #fff;
+            border: 2px solid #000;
+            padding: 15px;
+            color: #000;
+            font-size: 12px;
+            min-width: 220px;
+        }
+        
+        .controls h3 {
+            margin-bottom: 12px;
+            font-size: 14px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            border-bottom: 2px solid #000;
+            padding-bottom: 5px;
+        }
+        
+        .control-group {
+            margin-bottom: 10px;
+        }
+        
+        .control-group label {
+            display: block;
+            margin-bottom: 3px;
+            color: #666;
+        }
+        
+        .control-group input[type="range"] {
+            width: 100%;
+            -webkit-appearance: none;
+            background: #ccc;
+            height: 8px;
+            outline: none;
+            cursor: pointer;
+        }
+        
+        .control-group input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            background: #000;
+            cursor: pointer;
+        }
+        
+        .control-value {
+            float: right;
+            color: #000;
+        }
+        
+        .reset-btn {
+            width: 100%;
+            padding: 8px;
+            background: #000;
+            color: #fff;
+            border: none;
+            font-family: 'Courier New', monospace;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 10px;
+            text-transform: uppercase;
+        }
+        
+        .reset-btn:hover {
+            background: #333;
+        }
+        
+        /* 露珠生成进度条样式 */
+        .dewdrop-generator {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: #fff;
+            border: 3px solid #000;
+            padding: 30px 40px;
+            text-align: center;
+            min-width: 300px;
+        }
+        
+        .dewdrop-generator h2 {
+            font-size: 16px;
+            margin-bottom: 20px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 20px;
+            background: #eee;
+            border: 2px solid #000;
+            margin-bottom: 15px;
+            position: relative;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: #87CEEB;
+            width: 0%;
+            transition: width 0.1s linear;
+        }
+        
+        .progress-text {
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+        
+        .status-text {
+            font-size: 12px;
+            color: #666;
+        }
+        
+        .status-text.ready {
+            color: #2ecc71;
+            font-weight: bold;
+        }
+        
+        .escape-hint {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: #fff;
+            border: 3px solid #e74c3c;
+            padding: 15px 20px;
+            font-size: 14px;
+            text-align: center;
+            display: none;
+        }
+        
+        .escape-hint.show {
+            display: block;
+        }
+        
+        .escape-hint .click-count {
+            font-size: 24px;
+            font-weight: bold;
+            color: #e74c3c;
+            margin: 5px 0;
+        }
+        
+        .interaction-hint {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: #fff;
+            border: 2px solid #000;
+            padding: 10px 15px;
+            font-size: 12px;
+            display: none;
+        }
+        
+        .interaction-hint.show {
+            display: block;
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+        
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    
+    <!-- 露珠生成进度界面 -->
+    <div class="dewdrop-generator" id="generatorPanel">
+        <h2>🌫️ 水汽凝结中...</h2>
+        <div class="progress-text" id="progressText">0%</div>
+        <div class="progress-bar">
+            <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div class="status-text" id="statusText">露珠正在蛛网上逐渐形成，请耐心等待...</div>
+    </div>
+    
+    <!-- 挣脱提示 -->
+    <div class="escape-hint" id="escapeHint">
+        🕸️ 你被粘住了！<br>
+        <span class="click-count" id="clickCount">0 / 10</span><br>
+        快速点击鼠标10次挣脱！
+    </div>
+    
+    <!-- 互动提示 -->
+    <div class="interaction-hint" id="interactionHint">
+        滑过产生微风效果，单击被粘住！
+    </div>
+    
+    <div class="controls">
+        <h3>物理参数</h3>
+        <div class="control-group">
+            <label>弹性 <span class="control-value" id="val-stiffness">0.08</span></label>
+            <input type="range" id="stiffness" min="0.01" max="0.3" step="0.01" value="0.08">
+        </div>
+        <div class="control-group">
+            <label>阻尼 <span class="control-value" id="val-damping">0.92</span></label>
+            <input type="range" id="damping" min="0.80" max="0.99" step="0.01" value="0.92">
+        </div>
+        <div class="control-group">
+            <label>风力强度 <span class="control-value" id="val-wind">0.00030</span></label>
+            <input type="range" id="wind" min="0.00005" max="0.001" step="0.00005" value="0.00030">
+        </div>
+        <div class="control-group">
+            <label>鼠标范围 <span class="control-value" id="val-radius">80</span></label>
+            <input type="range" id="mouseRadius" min="30" max="200" step="10" value="80">
+        </div>
+        <div class="control-group" style="margin-top: 15px; border-top: 1px solid #ccc; padding-top: 10px;">
+            <label>
+                <input type="checkbox" id="muteAudio" checked> 静音模式
+            </label>
+        </div>
+        <button class="reset-btn" id="resetBtn">重置参数</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        ctx.imageSmoothingEnabled = false;
+        
+        // UI 元素
+        const generatorPanel = document.getElementById('generatorPanel');
+        const progressText = document.getElementById('progressText');
+        const progressFill = document.getElementById('progressFill');
+        const statusText = document.getElementById('statusText');
+        const interactionHint = document.getElementById('interactionHint');
+        const escapeHint = document.getElementById('escapeHint');
+        const clickCountEl = document.getElementById('clickCount');
+        
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', () => {
+            resizeCanvas();
+            initWeb();
+        });
+        
+        // 物理参数
+        let PHYSICS = {
+            stiffness: 0.08,
+            damping: 0.92,
+            windForce: 0.00030,    // 风力增加100%
+            mouseRadius: 80,       // 鼠标圆形扰动范围（可调节）
+        };
+        
+        const DEFAULT_PHYSICS = {
+            stiffness: 0.08,
+            damping: 0.92,
+            windForce: 0.00030,
+            mouseRadius: 80,
+        };
+        
+        // 控件事件
+        document.getElementById('stiffness').addEventListener('input', (e) => {
+            PHYSICS.stiffness = parseFloat(e.target.value);
+            document.getElementById('val-stiffness').textContent = PHYSICS.stiffness.toFixed(2);
+        });
+        document.getElementById('damping').addEventListener('input', (e) => {
+            PHYSICS.damping = parseFloat(e.target.value);
+            document.getElementById('val-damping').textContent = PHYSICS.damping.toFixed(2);
+        });
+        document.getElementById('wind').addEventListener('input', (e) => {
+            PHYSICS.windForce = parseFloat(e.target.value);
+            document.getElementById('val-wind').textContent = PHYSICS.windForce.toFixed(5);
+        });
+        document.getElementById('mouseRadius').addEventListener('input', (e) => {
+            PHYSICS.mouseRadius = parseInt(e.target.value);
+            document.getElementById('val-radius').textContent = PHYSICS.mouseRadius;
+        });
+        // 静音控制
+        document.getElementById('muteAudio').addEventListener('change', (e) => {
+            isMuted = e.target.checked;
+            if (isMuted && windGain) {
+                windGain.gain.setTargetAtTime(0, audioContext.currentTime, 0.1);
+            }
+        });
+        
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            PHYSICS = { ...DEFAULT_PHYSICS };
+            document.getElementById('stiffness').value = PHYSICS.stiffness;
+            document.getElementById('damping').value = PHYSICS.damping;
+            document.getElementById('wind').value = PHYSICS.windForce;
+            document.getElementById('mouseRadius').value = PHYSICS.mouseRadius;
+            document.getElementById('val-stiffness').textContent = PHYSICS.stiffness.toFixed(2);
+            document.getElementById('val-damping').textContent = PHYSICS.damping.toFixed(2);
+            document.getElementById('val-wind').textContent = PHYSICS.windForce.toFixed(5);
+            document.getElementById('val-radius').textContent = PHYSICS.mouseRadius;
+        });
+        
+        // 游戏状态
+        const GAME_STATE = {
+            GENERATING: 'generating',
+            READY: 'ready',
+            HOVER: 'hover',       // 滑过产生风
+            STUCK: 'stuck',       // 被粘住
+            ESCAPED: 'escaped'    // 已挣脱
+        };
+        let currentState = GAME_STATE.GENERATING;
+        
+        // 音频上下文
+        let audioContext = null;
+        let windNoise = null;
+        let windGain = null;
+        let isAudioInitialized = false;
+        let isMuted = true; // 默认静音
+        
+        // 初始化音频系统
+        function initAudio() {
+            if (isAudioInitialized) return;
+            
+            try {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                
+                // 创建风声（粉红噪声 + 低通滤波器）
+                windNoise = audioContext.createBufferSource();
+                windGain = audioContext.createGain();
+                const windFilter = audioContext.createBiquadFilter();
+                
+                // 生成粉红噪声缓冲区
+                const bufferSize = audioContext.sampleRate * 2; // 2秒缓冲区
+                const buffer = audioContext.createBuffer(1, bufferSize, audioContext.sampleRate);
+                const data = buffer.getChannelData(0);
+                
+                // 粉红噪声算法
+                let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+                for (let i = 0; i < bufferSize; i++) {
+                    const white = Math.random() * 2 - 1;
+                    b0 = 0.99886 * b0 + white * 0.0555179;
+                    b1 = 0.99332 * b1 + white * 0.0750759;
+                    b2 = 0.96900 * b2 + white * 0.1538520;
+                    b3 = 0.86650 * b3 + white * 0.3104856;
+                    b4 = 0.55000 * b4 + white * 0.5329522;
+                    b5 = -0.7616 * b5 - white * 0.0168980;
+                    data[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362;
+                    data[i] *= 0.11; // 归一化
+                    b6 = white * 0.115926;
+                }
+                
+                windNoise.buffer = buffer;
+                windNoise.loop = true;
+                
+                // 设置滤波器（模拟风的低频特性）
+                windFilter.type = 'lowpass';
+                windFilter.frequency.value = 400;
+                windFilter.Q.value = 0.5;
+                
+                // 初始音量为0
+                windGain.gain.value = 0;
+                
+                // 连接：噪声 -> 滤波器 -> 增益 -> 输出
+                windNoise.connect(windFilter);
+                windFilter.connect(windGain);
+                windGain.connect(audioContext.destination);
+                
+                windNoise.start();
+                isAudioInitialized = true;
+            } catch (e) {
+                console.log('音频初始化失败:', e);
+            }
+        }
+        
+        // 更新风声音量（根据鼠标移动速度）
+        function updateWindSound(speed) {
+            if (!isAudioInitialized || !windGain || isMuted) return;
+            
+            // 将速度映射到音量 (0 - 0.3)
+            const targetVolume = Math.min(speed * 0.02, 0.3);
+            
+            // 平滑过渡
+            const currentTime = audioContext.currentTime;
+            windGain.gain.setTargetAtTime(targetVolume, currentTime, 0.1);
+        }
+        
+        // 播放水滴音效（打击乐质感）
+        function playDewdropSound() {
+            if (!isAudioInitialized || !audioContext || isMuted) return;
+            
+            const now = audioContext.currentTime;
+            
+            // 主振荡器（低频 thunk）
+            const osc1 = audioContext.createOscillator();
+            const gain1 = audioContext.createGain();
+            osc1.type = 'sine';
+            osc1.frequency.setValueAtTime(800, now);
+            osc1.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+            gain1.gain.setValueAtTime(0.4, now);
+            gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+            osc1.connect(gain1);
+            gain1.connect(audioContext.destination);
+            osc1.start(now);
+            osc1.stop(now + 0.2);
+            
+            // 高频泛音（水滴的清脆感）
+            const osc2 = audioContext.createOscillator();
+            const gain2 = audioContext.createGain();
+            osc2.type = 'triangle';
+            osc2.frequency.setValueAtTime(2000, now);
+            osc2.frequency.exponentialRampToValueAtTime(500, now + 0.08);
+            gain2.gain.setValueAtTime(0.15, now);
+            gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+            osc2.connect(gain2);
+            gain2.connect(audioContext.destination);
+            osc2.start(now);
+            osc2.stop(now + 0.15);
+            
+            // 噪声成分（水滴撞击的质感）
+            const bufferSize = audioContext.sampleRate * 0.05;
+            const buffer = audioContext.createBuffer(1, bufferSize, audioContext.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.3));
+            }
+            const noise = audioContext.createBufferSource();
+            const noiseGain = audioContext.createGain();
+            noise.buffer = buffer;
+            noiseGain.gain.setValueAtTime(0.2, now);
+            noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.05);
+            noise.connect(noiseGain);
+            noiseGain.connect(audioContext.destination);
+            noise.start(now);
+        }
+        
+        // 挣脱相关
+        let clickCount = 0;
+        const CLICKS_TO_ESCAPE = 10;
+        let lastClickTime = 0;
+        const CLICK_TIMEOUT = 500; // 点击间隔超时时间（毫秒）
+        
+        // 粘住限制范围
+        const STUCK_RANGE = 100; // 100像素范围
+        let stuckCenterX = 0;
+        let stuckCenterY = 0;
+        let stuckNode = null;
+        
+        // 节点类
+        class Node {
+            constructor(x, y, fixed = false) {
+                this.x = x;
+                this.y = y;
+                this.originX = x;
+                this.originY = y;
+                this.vx = 0;
+                this.vy = 0;
+                this.fixed = fixed;
+                this.isStuck = false; // 是否被粘住
+            }
+            
+            update() {
+                if (this.fixed) return;
+                
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                this.vx *= PHYSICS.damping;
+                this.vy *= PHYSICS.damping;
+                
+                const dx = this.originX - this.x;
+                const dy = this.originY - this.y;
+                this.vx += dx * PHYSICS.stiffness;
+                this.vy += dy * PHYSICS.stiffness;
+            }
+            
+            // 限制在被粘住的范围内移动
+            constrainToRange(centerX, centerY, range) {
+                const dx = this.x - centerX;
+                const dy = this.y - centerY;
+                const dist = Math.hypot(dx, dy);
+                
+                if (dist > range) {
+                    const ratio = range / dist;
+                    this.x = centerX + dx * ratio;
+                    this.y = centerY + dy * ratio;
+                    this.vx *= 0.5;
+                    this.vy *= 0.5;
+                }
+            }
+        }
+        
+        // 连接类
+        class Connection {
+            constructor(nodeA, nodeB) {
+                this.nodeA = nodeA;
+                this.nodeB = nodeB;
+                this.restLength = Math.hypot(
+                    nodeB.originX - nodeA.originX,
+                    nodeB.originY - nodeA.originY
+                );
+            }
+            
+            applySpringForce() {
+                const dx = this.nodeB.x - this.nodeA.x;
+                const dy = this.nodeB.y - this.nodeA.y;
+                const dist = Math.hypot(dx, dy);
+                
+                if (dist === 0) return;
+                
+                const force = (dist - this.restLength) * PHYSICS.stiffness * 0.5;
+                const fx = (dx / dist) * force;
+                const fy = (dy / dist) * force;
+                
+                if (!this.nodeA.fixed && !this.nodeA.isStuck) {
+                    this.nodeA.vx += fx;
+                    this.nodeA.vy += fy;
+                }
+                if (!this.nodeB.fixed && !this.nodeB.isStuck) {
+                    this.nodeB.vx -= fx;
+                    this.nodeB.vy -= fy;
+                }
+            }
+            
+            draw() {
+                const x1 = Math.floor(this.nodeA.x);
+                const y1 = Math.floor(this.nodeA.y);
+                const x2 = Math.floor(this.nodeB.x);
+                const y2 = Math.floor(this.nodeB.y);
+                
+                drawPixelLine(x1, y1, x2, y2);
+            }
+        }
+        
+        // Bresenham 画线算法 - 1像素粗细
+        function drawPixelLine(x0, y0, x1, y1) {
+            const dx = Math.abs(x1 - x0);
+            const dy = Math.abs(y1 - y0);
+            const sx = x0 < x1 ? 1 : -1;
+            const sy = y0 < y1 ? 1 : -1;
+            let err = dx - dy;
+            
+            while (true) {
+                ctx.fillStyle = '#000';
+                ctx.fillRect(x0, y0, 1, 1);
+                
+                if (x0 === x1 && y0 === y1) break;
+                const e2 = 2 * err;
+                if (e2 > -dy) {
+                    err -= dy;
+                    x0 += sx;
+                }
+                if (e2 < dx) {
+                    err += dx;
+                    y0 += sy;
+                }
+            }
+        }
+        
+        // 露珠类 - 可以附着在节点或连接线上
+        class Dewdrop {
+            constructor(target, isGrowing = false, t = 0) {
+                // target 可以是节点或连接
+                this.target = target;
+                this.isConnection = target instanceof Connection; // 是否附着在线上
+                this.t = t; // 如果附着在线上，t表示在线上的位置(0-1)
+                
+                this.maxSize = Math.floor(5 + Math.random() * 8);
+                this.currentSize = isGrowing ? 0 : this.maxSize;
+                this.isGrowing = isGrowing;
+                this.growthSpeed = 0.1 + Math.random() * 0.15;
+                
+                // 随机偏移，让露珠看起来更自然
+                this.offsetX = Math.floor((Math.random() - 0.5) * 4);
+                this.offsetY = Math.floor((Math.random() - 0.5) * 4);
+                
+                this.isFalling = false;
+                this.fallX = 0;
+                this.fallY = 0;
+                this.fallVx = 0;
+                this.fallVy = 0;
+                this.gravity = 0.3 + Math.random() * 0.2;
+                
+                this.webAccelX = 0;
+                this.webAccelY = 0;
+            }
+            
+            // 获取当前位置
+            getPosition() {
+                if (this.isConnection) {
+                    // 在线上的位置
+                    const x = this.target.nodeA.x + (this.target.nodeB.x - this.target.nodeA.x) * this.t;
+                    const y = this.target.nodeA.y + (this.target.nodeB.y - this.target.nodeA.y) * this.t;
+                    return { x: x + this.offsetX, y: y + this.offsetY };
+                } else {
+                    // 在节点上
+                    return { 
+                        x: this.target.x + this.offsetX, 
+                        y: this.target.y + this.offsetY 
+                    };
+                }
+            }
+            
+            grow() {
+                if (this.isGrowing && this.currentSize < this.maxSize) {
+                    this.currentSize += this.growthSpeed;
+                    if (this.currentSize >= this.maxSize) {
+                        this.currentSize = this.maxSize;
+                        this.isGrowing = false;
+                        return true;
+                    }
+                }
+                return !this.isGrowing;
+            }
+            
+            triggerFall(webVelocityX, webVelocityY) {
+                if (this.isFalling) return;
+                this.isFalling = true;
+                const pos = this.getPosition();
+                this.fallX = pos.x;
+                this.fallY = pos.y;
+                
+                this.fallVx = webVelocityX * 0.8 + (Math.random() - 0.5) * 3;
+                this.fallVy = webVelocityY * 0.8 + Math.random() * 2;
+                
+                this.webAccelX = webVelocityX * 0.1;
+                this.webAccelY = Math.abs(webVelocityY) * 0.15;
+            }
+            
+            applyWebAcceleration(accelX, accelY) {
+                if (this.isFalling) {
+                    this.fallVx += accelX * 0.05;
+                    this.fallVy += accelY * 0.05;
+                }
+            }
+            
+            update() {
+                if (this.isFalling) {
+                    this.fallX += this.fallVx;
+                    this.fallY += this.fallVy;
+                    this.fallVy += this.gravity;
+                    
+                    this.fallVx += this.webAccelX * 0.02;
+                    this.fallVy += this.webAccelY * 0.02;
+                    
+                    this.fallVx *= 0.995;
+                    
+                    this.webAccelX *= 0.95;
+                    this.webAccelY *= 0.95;
+                }
+            }
+            
+            draw() {
+                const size = Math.floor(this.currentSize);
+                
+                if (size < 1) return;
+                
+                let x, y;
+                
+                if (this.isFalling) {
+                    x = Math.floor(this.fallX);
+                    y = Math.floor(this.fallY);
+                    if (y > canvas.height + 10) return;
+                } else {
+                    const pos = this.getPosition();
+                    x = Math.floor(pos.x);
+                    y = Math.floor(pos.y);
+                }
+                
+                ctx.fillStyle = '#87CEEB';
+                ctx.fillRect(x - size/2, y - size/2, size, size);
+                
+                const highlightSize = Math.max(1, Math.floor(size * 0.35));
+                const highlightX = x - Math.floor(size * 0.15);
+                const highlightY = y - Math.floor(size * 0.15);
+                
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(highlightX - highlightSize/2, highlightY - highlightSize/2, highlightSize, highlightSize);
+            }
+            
+            isOffScreen() {
+                return this.fallY > canvas.height + 20;
+            }
+        }
+        
+        // 车轮状放射形蜘蛛网
+        let web;
+        
+        class RadialWeb {
+            constructor() {
+                this.nodes = [];
+                this.connections = [];
+                this.dewdrops = [];
+                this.createWeb();
+            }
+            
+            createWeb() {
+                const centerX = canvas.width / 2;
+                const centerY = canvas.height / 2;
+                const maxRadius = Math.min(canvas.width, canvas.height) * 0.38;
+                const spokes = 12;
+                const rings = 35;
+                
+                this.nodes.push(new Node(centerX, centerY, false));
+                
+                for (let s = 0; s < spokes; s++) {
+                    const angle = (Math.PI * 2 / spokes) * s;
+                    
+                    for (let r = 1; r <= rings; r++) {
+                        const radius = (maxRadius / rings) * r;
+                        const x = centerX + Math.cos(angle) * radius;
+                        const y = centerY + Math.sin(angle) * radius;
+                        const fixed = r === rings;
+                        this.nodes.push(new Node(x, y, fixed));
+                    }
+                }
+                
+                // 径向连接
+                for (let s = 0; s < spokes; s++) {
+                    for (let r = 1; r <= rings; r++) {
+                        const currentIdx = 1 + s * rings + (r - 1);
+                        const parentIdx = r === 1 ? 0 : 1 + s * rings + (r - 2);
+                        
+                        this.connections.push(new Connection(
+                            this.nodes[parentIdx],
+                            this.nodes[currentIdx]
+                        ));
+                    }
+                }
+                
+                // 圆周连接
+                for (let r = 1; r <= rings; r++) {
+                    for (let s = 0; s < spokes; s++) {
+                        const currentIdx = 1 + s * rings + (r - 1);
+                        const nextIdx = 1 + ((s + 1) % spokes) * rings + (r - 1);
+                        
+                        this.connections.push(new Connection(
+                            this.nodes[currentIdx],
+                            this.nodes[nextIdx]
+                        ));
+                    }
+                }
+            }
+            
+            startDewdropGeneration() {
+                // 在节点和连接线上都生成露珠 - 数量增加50%
+                const availableNodes = this.nodes.filter(n => !n.fixed);
+                
+                // 1. 节点上的露珠 - 增加数量（约22%的节点），保持距离偏差
+                const minNodeDistance = 65; // 减小最小间距以容纳更多露珠
+                const nodeDewdrops = [];
+                
+                // 随机打乱节点
+                const shuffledNodes = [...availableNodes].sort(() => Math.random() - 0.5);
+                
+                for (const node of shuffledNodes) {
+                    // 检查与已选节点的距离
+                    let tooClose = false;
+                    for (const existing of nodeDewdrops) {
+                        const dist = Math.hypot(node.x - existing.x, node.y - existing.y);
+                        // 距离偏差在10%~30%
+                        const minDist = minNodeDistance * (0.7 + Math.random() * 0.3);
+                        if (dist < minDist) {
+                            tooClose = true;
+                            break;
+                        }
+                    }
+                    
+                    // 增加概率到22%（约增加50%）
+                    if (!tooClose && Math.random() < 0.22) {
+                        nodeDewdrops.push(node);
+                        this.dewdrops.push(new Dewdrop(node, true));
+                    }
+                }
+                
+                // 2. 在连接线上生成露珠 - 增加数量
+                const minLineDistance = 50; // 减小最小间距
+                
+                for (const connection of this.connections) {
+                    // 增加概率到85%的连接线上会有露珠
+                    if (Math.random() > 0.85) continue;
+                    
+                    // 增加每条线上露珠数量（1-3个）
+                    const rand = Math.random();
+                    const dewdropsOnConnection = rand < 0.5 ? 1 : (rand < 0.85 ? 2 : 3);
+                    
+                    for (let i = 0; i < dewdropsOnConnection; i++) {
+                        // 随机位置，带偏差
+                        // 基础位置随机分布在0.15-0.85之间
+                        let baseT = 0.15 + Math.random() * 0.7;
+                        // 添加10%~30%的偏差
+                        const deviation = (Math.random() * 0.2 + 0.1) * (Math.random() < 0.5 ? -1 : 1);
+                        let t = Math.max(0.05, Math.min(0.95, baseT + deviation));
+                        
+                        // 检查与已存在露珠的距离
+                        const newX = connection.nodeA.x + (connection.nodeB.x - connection.nodeA.x) * t;
+                        const newY = connection.nodeA.y + (connection.nodeB.y - connection.nodeA.y) * t;
+                        
+                        let tooClose = false;
+                        for (const existing of this.dewdrops) {
+                            const pos = existing.getPosition();
+                            const dist = Math.hypot(newX - pos.x, newY - pos.y);
+                            if (dist < minLineDistance) {
+                                tooClose = true;
+                                break;
+                            }
+                        }
+                        
+                        if (!tooClose) {
+                            this.dewdrops.push(new Dewdrop(connection, true, t));
+                        }
+                    }
+                }
+                
+                return this.dewdrops.length;
+            }
+            
+            // 查找最近的节点
+            findNearestNode(x, y, maxDist = Infinity) {
+                let nearest = null;
+                let minDist = Infinity;
+                
+                for (const node of this.nodes) {
+                    const dx = node.x - x;
+                    const dy = node.y - y;
+                    const dist = Math.hypot(dx, dy);
+                    
+                    if (dist < minDist && dist < maxDist) {
+                        minDist = dist;
+                        nearest = node;
+                    }
+                }
+                
+                return nearest;
+            }
+            
+            // 应用风力效果（鼠标滑过）- 圆形范围扰动
+            applyWind(mouseX, mouseY, prevMouseX, prevMouseY) {
+                const moveDx = mouseX - prevMouseX;
+                const moveDy = mouseY - prevMouseY;
+                const moveSpeed = Math.hypot(moveDx, moveDy);
+                
+                if (moveSpeed < 0.5) return;
+                
+                // 使用可调节的鼠标半径
+                const radius = PHYSICS.mouseRadius;
+                
+                for (const node of this.nodes) {
+                    if (node.fixed || node.isStuck) continue;
+                    
+                    const ndx = node.x - mouseX;
+                    const ndy = node.y - mouseY;
+                    const dist = Math.hypot(ndx, ndy);
+                    
+                    if (dist < radius) {
+                        // 圆形范围内的扰动效果
+                        const windFactor = (1 - dist / radius) * PHYSICS.windForce * moveSpeed;
+                        node.vx += moveDx * windFactor;
+                        node.vy += moveDy * windFactor;
+                    }
+                }
+            }
+            
+            // 粘住鼠标 - 必须在很近的距离才能粘住
+            stickMouse(mouseX, mouseY) {
+                // 减小了粘住范围，必须在40像素内的节点才能粘住
+                const nearest = this.findNearestNode(mouseX, mouseY, 40);
+                if (!nearest) return false;
+                
+                stuckNode = nearest;
+                stuckNode.isStuck = true;
+                stuckCenterX = stuckNode.x;
+                stuckCenterY = stuckNode.y;
+                
+                return true;
+            }
+            
+            // 更新粘住状态
+            updateStuck(mouseX, mouseY) {
+                if (!stuckNode) return;
+                
+                // 计算鼠标相对于粘住中心的偏移
+                const dx = mouseX - stuckCenterX;
+                const dy = mouseY - stuckCenterY;
+                
+                // 限制在100x100范围内（实际使用圆形范围限制）
+                const maxRange = 100;
+                const dist = Math.hypot(dx, dy);
+                
+                let targetX, targetY;
+                if (dist > maxRange) {
+                    const ratio = maxRange / dist;
+                    targetX = stuckCenterX + dx * ratio;
+                    targetY = stuckCenterY + dy * ratio;
+                } else {
+                    targetX = mouseX;
+                    targetY = mouseY;
+                }
+                
+                // 节点跟随鼠标（有粘性）
+                stuckNode.x += (targetX - stuckNode.x) * 0.3;
+                stuckNode.y += (targetY - stuckNode.y) * 0.3;
+                
+                // 牵引周围节点
+                const stuckDx = stuckNode.x - stuckNode.originX;
+                const stuckDy = stuckNode.y - stuckNode.originY;
+                
+                for (const node of this.nodes) {
+                    if (node.fixed || node.isStuck) continue;
+                    
+                    const ndx = node.x - stuckNode.x;
+                    const ndy = node.y - stuckNode.y;
+                    const dist = Math.hypot(ndx, ndy);
+                    
+                    if (dist < 200 && dist > 0) {
+                        const t = dist / 200;
+                        const pullFactor = Math.pow(1 - t, 2) * 0.2;
+                        
+                        node.x += stuckDx * pullFactor;
+                        node.y += stuckDy * pullFactor;
+                    }
+                }
+            }
+            
+            // 挣脱
+            escape() {
+                if (stuckNode) {
+                    stuckNode.isStuck = false;
+                    stuckNode = null;
+                }
+            }
+            
+            // 触发露珠掉落
+            triggerDewdropFall() {
+                let totalVx = 0;
+                let totalVy = 0;
+                let nodeCount = 0;
+                
+                for (const node of this.nodes) {
+                    if (!node.fixed) {
+                        totalVx += node.vx;
+                        totalVy += node.vy;
+                        nodeCount++;
+                    }
+                }
+                
+                const avgVx = nodeCount > 0 ? totalVx / nodeCount : 0;
+                const avgVy = nodeCount > 0 ? totalVy / nodeCount : 0;
+                
+                for (const dewdrop of this.dewdrops) {
+                    if (!dewdrop.isFalling && !dewdrop.isGrowing && Math.random() < 0.7) {
+                        let nodeVx, nodeVy;
+                        
+                        if (dewdrop.isConnection) {
+                            // 附着在连接线上，取两端节点的平均速度
+                            nodeVx = (dewdrop.target.nodeA.vx + dewdrop.target.nodeB.vx) / 2 + avgVx;
+                            nodeVy = (dewdrop.target.nodeA.vy + dewdrop.target.nodeB.vy) / 2 + avgVy;
+                        } else {
+                            // 附着在节点上
+                            nodeVx = dewdrop.target.vx + avgVx;
+                            nodeVy = dewdrop.target.vy + avgVy;
+                        }
+                        
+                        dewdrop.triggerFall(nodeVx, nodeVy);
+                        
+                        // 播放水滴音效（带一点随机延迟，更自然）
+                        setTimeout(() => {
+                            playDewdropSound();
+                        }, Math.random() * 300);
+                    }
+                }
+            }
+            
+            applyWebMotionToDewdrops() {
+                let totalAccelX = 0;
+                let totalAccelY = 0;
+                let count = 0;
+                
+                for (const node of this.nodes) {
+                    if (!node.fixed && !node.isStuck) {
+                        const dx = node.originX - node.x;
+                        const dy = node.originY - node.y;
+                        totalAccelX += dx * PHYSICS.stiffness;
+                        totalAccelY += dy * PHYSICS.stiffness;
+                        count++;
+                    }
+                }
+                
+                if (count === 0) return;
+                
+                const avgAccelX = totalAccelX / count;
+                const avgAccelY = totalAccelY / count;
+                
+                for (const dewdrop of this.dewdrops) {
+                    if (dewdrop.isFalling) {
+                        dewdrop.applyWebAcceleration(avgAccelX, avgAccelY);
+                    }
+                }
+            }
+            
+            update() {
+                for (const connection of this.connections) {
+                    connection.applySpringForce();
+                }
+                
+                for (const node of this.nodes) {
+                    node.update();
+                }
+                
+                this.applyWebMotionToDewdrops();
+                
+                for (const dewdrop of this.dewdrops) {
+                    dewdrop.update();
+                }
+                
+                this.dewdrops = this.dewdrops.filter(d => !d.isOffScreen());
+            }
+            
+            draw() {
+                for (const connection of this.connections) {
+                    connection.draw();
+                }
+                
+                for (const dewdrop of this.dewdrops) {
+                    dewdrop.draw();
+                }
+                
+                // 绘制粘住点
+                if (stuckNode) {
+                    ctx.fillStyle = '#e74c3c';
+                    ctx.fillRect(Math.floor(stuckNode.x) - 3, Math.floor(stuckNode.y) - 3, 6, 6);
+                    
+                    // 绘制限制范围圆圈
+                    ctx.strokeStyle = 'rgba(231, 76, 60, 0.3)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.arc(stuckCenterX, stuckCenterY, 100, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            }
+        }
+        
+        function initWeb() {
+            web = new RadialWeb();
+        }
+        
+        initWeb();
+        
+        // 露珠生成过程
+        let totalDewdrops = 0;
+        let grownDewdrops = 0;
+        
+        function startGenerationProcess() {
+            totalDewdrops = web.startDewdropGeneration();
+            
+            const generationInterval = setInterval(() => {
+                grownDewdrops = 0;
+                for (const dewdrop of web.dewdrops) {
+                    if (dewdrop.grow()) {
+                        grownDewdrops++;
+                    }
+                }
+                
+                const progress = Math.floor((grownDewdrops / totalDewdrops) * 100);
+                progressText.textContent = progress + '%';
+                progressFill.style.width = progress + '%';
+                
+                if (grownDewdrops >= totalDewdrops) {
+                    clearInterval(generationInterval);
+                    finishGeneration();
+                }
+            }, 50);
+        }
+        
+        function finishGeneration() {
+            currentState = GAME_STATE.READY;
+            generatorPanel.classList.add('hidden');
+            interactionHint.classList.add('show');
+            
+            // 提示用户点击启用音频
+            setTimeout(() => {
+                if (!isAudioInitialized) {
+                    interactionHint.innerHTML = '🎵 点击页面任意位置启用音效<br>🕸️ 然后滑过或拖拽蛛网进行互动！';
+                }
+            }, 3000);
+            
+            setTimeout(() => {
+                interactionHint.classList.remove('show');
+                // 恢复原始提示
+                setTimeout(() => {
+                    interactionHint.innerHTML = '🕸️ 滑过产生微风效果，单击被粘住！';
+                }, 500);
+            }, 8000);
+        }
+        
+        startGenerationProcess();
+        
+        // 鼠标状态
+        const mouse = {
+            x: 0,
+            y: 0,
+            prevX: 0,
+            prevY: 0,
+            isDown: false,
+            speed: 0
+        };
+        
+        // 鼠标轨迹（彗星尾巴）
+        const mouseTrail = [];
+        const MAX_TRAIL_LENGTH = 60;
+        const TRAIL_FADE_SPEED = 0.88; // 0.5秒内淡出（60fps下约30帧）
+        const MAX_TRAIL_PIXELS = 240; // 最大长度240像素（增加一倍）
+        const BRUSH_RADIUS = 20; // 画笔半径（静止时）
+        const TRAIL_TAIL_RADIUS = 5; // 轨迹尾部半径（减小一半）
+        const TRAIL_HEAD_RADIUS = 20; // 轨迹头部半径（减小一半）
+        
+        // 处理挣脱点击
+        function handleEscapeClick() {
+            const now = Date.now();
+            
+            // 检查点击间隔，如果超过超时时间则重置计数
+            if (now - lastClickTime > CLICK_TIMEOUT) {
+                clickCount = 0;
+            }
+            
+            lastClickTime = now;
+            clickCount++;
+            
+            clickCountEl.textContent = clickCount + ' / ' + CLICKS_TO_ESCAPE;
+            
+            // 视觉反馈 - 屏幕闪烁
+            canvas.style.filter = 'brightness(1.2)';
+            setTimeout(() => {
+                canvas.style.filter = 'brightness(1)';
+            }, 50);
+            
+            if (clickCount >= CLICKS_TO_ESCAPE) {
+                // 挣脱成功
+                escapeSuccess();
+            }
+        }
+        
+        function escapeSuccess() {
+            clickCount = 0;
+            currentState = GAME_STATE.ESCAPED;
+            escapeHint.classList.remove('show');
+            
+            // 触发挣脱效果
+            web.escape();
+            web.triggerDewdropFall();
+            
+            // 显示挣脱成功提示
+            interactionHint.textContent = '💨 挣脱成功！';
+            interactionHint.classList.add('show');
+            setTimeout(() => {
+                interactionHint.classList.remove('show');
+                currentState = GAME_STATE.READY;
+            }, 2000);
+        }
+        
+        // 鼠标事件处理
+        canvas.addEventListener('mousedown', (e) => {
+            // 初始化音频（需要用户交互）
+            initAudio();
+            
+            if (currentState === GAME_STATE.GENERATING) return;
+            
+            // 如果被粘住了，点击用于挣脱
+            if (currentState === GAME_STATE.STUCK) {
+                handleEscapeClick();
+                return;
+            }
+            
+            mouse.isDown = true;
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            
+            // 尝试粘住
+            if (web.stickMouse(mouse.x, mouse.y)) {
+                currentState = GAME_STATE.STUCK;
+                clickCount = 0;
+                clickCountEl.textContent = '0 / ' + CLICKS_TO_ESCAPE;
+                escapeHint.classList.add('show');
+                canvas.style.cursor = 'not-allowed';
+            }
+        });
+        
+        canvas.addEventListener('mousemove', (e) => {
+            const newX = e.clientX;
+            const newY = e.clientY;
+            
+            // 计算鼠标移动速度
+            const dx = newX - mouse.x;
+            const dy = newY - mouse.y;
+            const moveSpeed = Math.hypot(dx, dy);
+            
+            mouse.prevX = mouse.x;
+            mouse.prevY = mouse.y;
+            mouse.x = newX;
+            mouse.y = newY;
+            mouse.speed = moveSpeed;
+            
+            // 更新风声音量
+            updateWindSound(mouse.speed);
+            
+            // 添加轨迹点 - 插值产生更多点以确保连续性
+            if (moveSpeed > 0.5) {
+                const stepSize = 5; // 每5像素插入一个点
+                const steps = Math.max(1, Math.floor(moveSpeed / stepSize));
+                
+                for (let i = 1; i <= steps; i++) {
+                    const t = i / steps;
+                    mouseTrail.push({
+                        x: mouse.prevX + dx * t,
+                        y: mouse.prevY + dy * t,
+                        alpha: 1.0,
+                        speed: moveSpeed
+                    });
+                }
+            }
+            
+            // 限制轨迹点数量
+            while (mouseTrail.length > MAX_TRAIL_LENGTH) {
+                mouseTrail.shift();
+            }
+            
+            if (currentState === GAME_STATE.STUCK) {
+                // 被粘住状态，更新节点位置
+                web.updateStuck(mouse.x, mouse.y);
+            } else if (currentState !== GAME_STATE.GENERATING) {
+                // 滑过产生风效果
+                web.applyWind(mouse.x, mouse.y, mouse.prevX, mouse.prevY);
+            }
+        });
+        
+        canvas.addEventListener('mouseup', () => {
+            mouse.isDown = false;
+        });
+        
+        canvas.addEventListener('mouseleave', () => {
+            mouse.isDown = false;
+            // 停止风声
+            updateWindSound(0);
+        });
+        
+        // 触摸事件
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            
+            // 初始化音频（需要用户交互）
+            initAudio();
+            
+            if (currentState === GAME_STATE.GENERATING) return;
+            
+            const touch = e.touches[0];
+            
+            if (currentState === GAME_STATE.STUCK) {
+                handleEscapeClick();
+                return;
+            }
+            
+            mouse.x = touch.clientX;
+            mouse.y = touch.clientY;
+            
+            if (web.stickMouse(mouse.x, mouse.y)) {
+                currentState = GAME_STATE.STUCK;
+                clickCount = 0;
+                clickCountEl.textContent = '0 / ' + CLICKS_TO_ESCAPE;
+                escapeHint.classList.add('show');
+            }
+        }, { passive: false });
+        
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            
+            const touch = e.touches[0];
+            const newX = touch.clientX;
+            const newY = touch.clientY;
+            
+            const dx = newX - mouse.x;
+            const dy = newY - mouse.y;
+            const moveSpeed = Math.hypot(dx, dy);
+            
+            mouse.prevX = mouse.x;
+            mouse.prevY = mouse.y;
+            mouse.x = newX;
+            mouse.y = newY;
+            mouse.speed = moveSpeed;
+            
+            updateWindSound(mouse.speed);
+            
+            // 添加轨迹点 - 插值产生更多点以确保连续性
+            if (moveSpeed > 0.5) {
+                const stepSize = 5; // 每5像素插入一个点
+                const steps = Math.max(1, Math.floor(moveSpeed / stepSize));
+                
+                for (let i = 1; i <= steps; i++) {
+                    const t = i / steps;
+                    mouseTrail.push({
+                        x: mouse.prevX + dx * t,
+                        y: mouse.prevY + dy * t,
+                        alpha: 1.0,
+                        speed: moveSpeed
+                    });
+                }
+            }
+            
+            // 限制轨迹点数量
+            while (mouseTrail.length > MAX_TRAIL_LENGTH) {
+                mouseTrail.shift();
+            }
+            
+            if (currentState === GAME_STATE.STUCK) {
+                web.updateStuck(mouse.x, mouse.y);
+            } else if (currentState !== GAME_STATE.GENERATING) {
+                web.applyWind(mouse.x, mouse.y, mouse.prevX, mouse.prevY);
+            }
+        }, { passive: false });
+        
+        canvas.addEventListener('touchend', (e) => {
+            e.preventDefault();
+        });
+        
+        // 绘制鼠标彗星尾巴 - 连续平滑轨迹，带渐变线宽
+        function drawMouseTrail() {
+            // 计算轨迹总长度
+            let totalLength = 0;
+            for (let i = 0; i < mouseTrail.length - 1; i++) {
+                const dx = mouseTrail[i].x - mouseTrail[i + 1].x;
+                const dy = mouseTrail[i].y - mouseTrail[i + 1].y;
+                totalLength += Math.hypot(dx, dy);
+            }
+            
+            // 如果超过120像素，从尾部删除点
+            while (totalLength > MAX_TRAIL_PIXELS && mouseTrail.length > 2) {
+                mouseTrail.shift();
+                totalLength = 0;
+                for (let i = 0; i < mouseTrail.length - 1; i++) {
+                    const dx = mouseTrail[i].x - mouseTrail[i + 1].x;
+                    const dy = mouseTrail[i].y - mouseTrail[i + 1].y;
+                    totalLength += Math.hypot(dx, dy);
+                }
+            }
+            
+            // 更新轨迹点透明度（0.5秒内淡出）
+            for (let i = mouseTrail.length - 1; i >= 0; i--) {
+                mouseTrail[i].alpha *= TRAIL_FADE_SPEED;
+                if (mouseTrail[i].alpha < 0.01) {
+                    mouseTrail.splice(i, 1);
+                }
+            }
+            
+            // 绘制轨迹 - 使用贝塞尔曲线创建平滑连续的轨迹
+            if (mouseTrail.length >= 2) {
+                // 沿着平滑曲线绘制一系列圆形，形成带线宽渐变的轨迹
+                const numCircles = mouseTrail.length * 3; // 每段之间插值更多圆形
+                
+                for (let i = 0; i <= numCircles; i++) {
+                    const t = i / numCircles;
+                    
+                    // 在轨迹点上进行插值，获取平滑曲线上的位置
+                    const pointIndex = t * (mouseTrail.length - 1);
+                    const index = Math.floor(pointIndex);
+                    const frac = pointIndex - index;
+                    
+                    let x, y;
+                    if (index >= mouseTrail.length - 1) {
+                        x = mouseTrail[mouseTrail.length - 1].x;
+                        y = mouseTrail[mouseTrail.length - 1].y;
+                    } else {
+                        // 线性插值（在密集采样下已经足够平滑）
+                        x = mouseTrail[index].x + (mouseTrail[index + 1].x - mouseTrail[index].x) * frac;
+                        y = mouseTrail[index].y + (mouseTrail[index + 1].y - mouseTrail[index].y) * frac;
+                    }
+                    
+                    // 计算进度（0 = 尾部，1 = 头部）
+                    const progress = t;
+                    
+                    // 半径：尾部10px -> 头部40px
+                    const radius = TRAIL_TAIL_RADIUS + progress * (TRAIL_HEAD_RADIUS - TRAIL_TAIL_RADIUS);
+                    
+                    // 透明度：头部深，尾部浅
+                    const alpha = (0.05 + progress * 0.25) * (mouseTrail[Math.min(index, mouseTrail.length - 1)]?.alpha || 1);
+                    
+                    ctx.fillStyle = `rgba(200, 200, 200, ${alpha})`;
+                    ctx.beginPath();
+                    ctx.arc(x, y, radius, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            
+            // 始终显示圆形画笔（50%透明度，20像素半径）
+            if (currentState !== GAME_STATE.GENERATING) {
+                ctx.fillStyle = 'rgba(200, 200, 200, 0.5)';
+                ctx.beginPath();
+                ctx.arc(mouse.x, mouse.y, BRUSH_RADIUS, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        
+        function animate() {
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            web.update();
+            web.draw();
+            
+            // 绘制鼠标彗星尾巴
+            drawMouseTrail();
+            
+            // 鼠标速度衰减
+            mouse.speed *= 0.9;
+            
+            requestAnimationFrame(animate);
+        }
+        
+        animate();
+    </script>
+</body>
+</html>
